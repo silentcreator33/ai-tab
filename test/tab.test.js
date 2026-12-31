@@ -115,3 +115,8 @@ test("one bad app can't push out older reports", async () => {
   const { addReport } = await import("../lib/store.js"), d = { reports: { "2026-01-01|gemini|m|a": 1 } };
   for (let i = 0; i < 1000; i++) addReport(d, { provider: `p${i}`, usd: 1 }, "2026-02-01"); assert.throws(() => addReport(d, { provider: "more", usd: 1 }, "2026-02-01"), /Too many/); addReport(d, { provider: "p1", usd: 1 }, "2026-02-01"); assert.equal(d.reports["2026-01-01|gemini|m|a"], 1);
 });
+
+test("a password with an emoji works even when it arrives in pieces", async (T) => {
+  const a = await start({ TAB_PASSWORD: "bike shop key 🔑" }); T.after(a.stop); const body = Buffer.from(JSON.stringify({ password: "bike shop key 🔑" })), cut = body.indexOf(0xf0) + 2, u = new URL(a.base);
+  const code = await new Promise((ok, no) => { const r = http.request({ host: u.hostname, port: u.port, path: "/api/sign-in", method: "POST", headers: { "X-Tab": "1", "Content-Length": body.length } }, (x) => { x.resume(); ok(x.statusCode); }); r.on("error", no); r.write(body.subarray(0, cut)); setTimeout(() => r.end(body.subarray(cut)), 60); }); assert.equal(code, 200);
+});
