@@ -86,3 +86,27 @@ test("the page is locked down, and the demo needs no key", async (T) => {
   const a = await start(); T.after(a.stop); const p = await a.go("/"); assert.match(p.r.headers.get("content-security-policy"), /default-src 'none'/); assert.equal((await a.go("/../server.js")).status, 404); assert.equal((await a.go("/lib/providers.js")).status, 404); assert.equal((await a.go("/.env")).status, 404);
   const b = await start({ DEMO: "true", TAB_PASSWORD: "", ALLOW_BUYING: "true" }); T.after(b.stop); const d = (await b.go("/api/tab")).d; assert.ok(d.demo && d.total > 0 && !d.buying); assert.equal(b.w.seen.length, 0); assert.equal((await b.go("/api/buy/quote", { id: "grok", cents: 500 })).status, 400);
 });
+
+test("signing out ends the pass itself, even after a restart, and leaves other browsers signed in", async () => {
+  const { makeAuth } = await import("../lib/auth.js"), out = {}, a = makeAuth(PW, out), one = a.pass(1000).value, two = a.pass(1000).value;
+  assert.ok(a.ok(one, 2000)); assert.ok(a.end(one, 2000)); assert.ok(!a.ok(one, 2000)); assert.ok(a.ok(two, 2000)); assert.ok(!makeAuth(PW, JSON.parse(JSON.stringify(out))).ok(one, 2000));
+  assert.ok(!makeAuth("another-password-1").ok(two, 2000)); assert.ok(!a.ok(two.replace(/^\d/, "9"), 2000)); a.end(two, 1000 + 31 * 864e5); assert.deepEqual(out, {}, "old ones are cleared out");
+});
+test("a crowd guessing can't lock the owner out or wipe the count", async () => {
+  const { makeAuth } = await import("../lib/auth.js"), a = makeAuth(PW);
+  for (let i = 0; i < 60; i++) a.check("nope", `10.0.0.${i}`, 1000); assert.equal(a.check(PW, "home", 1000), true); assert.equal(a.check("nope", "bad", 1000), false); assert.equal(a.check("nope", "bad", 1000), false); assert.equal(a.check(PW, "bad", 1000), "wait");
+  for (let i = 0; i < 9; i++) a.check("nope", `2001:db8:1:2::${i + 1}`, 1000); assert.equal(a.check(PW, "2001:db8:1:2::ff", 1000), "wait", "one block of long addresses is one place");
+});
+test("a copied sign-in stops working after sign-out", async (T) => {
+  const a = await start(); T.after(a.stop); const r = await fetch(`${a.base}/api/sign-in`, { method: "POST", headers: { "X-Tab": "1" }, body: JSON.stringify({ password: PW }) }), c = r.headers.get("set-cookie").split(";")[0], see = () => fetch(`${a.base}/api/tab`, { headers: { Cookie: c } }).then((x) => x.status);
+  assert.equal(await see(), 200); await fetch(`${a.base}/api/sign-out`, { method: "POST", headers: { "X-Tab": "1", Cookie: c }, body: "{}" }); assert.equal(await see(), 401);
+});
+test("with no password it answers only this computer, whatever name the visitor gives", async () => {
+  const { makeApp } = await import("../server.js"), app = makeApp({ env: { DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "tab-")) } });
+  const ask = (host, remoteAddress) => new Promise((ok) => app({ url: "/", method: "GET", headers: { host }, socket: { remoteAddress } }, { writeHead(code) { ok(code); }, end() {} }));
+  assert.equal(await ask("localhost:8787", "127.0.0.1"), 200); assert.equal(await ask("localhost:8787", "::ffff:127.0.0.1"), 200); assert.equal(await ask("localhost:8787", "203.0.113.9"), 403); assert.equal(await ask("evil.example", "127.0.0.1"), 403);
+});
+test("one bad app can't push out older reports", async () => {
+  const { addReport } = await import("../lib/store.js"), d = { reports: { "2026-01-01|gemini|m|a": 1 } };
+  for (let i = 0; i < 1000; i++) addReport(d, { provider: `p${i}`, usd: 1 }, "2026-02-01"); assert.throws(() => addReport(d, { provider: "more", usd: 1 }, "2026-02-01"), /Too many/); addReport(d, { provider: "p1", usd: 1 }, "2026-02-01"); assert.equal(d.reports["2026-01-01|gemini|m|a"], 1);
+});
