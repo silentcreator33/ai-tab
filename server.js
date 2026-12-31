@@ -11,7 +11,7 @@ export function makeApp({ env = process.env, fetchImpl = fetch, clock = Date.now
   const demo = env.DEMO === "true", keys = demo ? DEMO_ENV : env;
   const settings = { demo, buying: env.ALLOW_BUYING === "true" && Boolean(env.TAB_PASSWORD) && !demo, maxOnce: money(env.BUY_MAX_ONCE, 25), maxDay: money(env.BUY_MAX_DAY, 50), lowAt: money(env.LOW_AT, 5) };
   if (env.ALLOW_BUYING === "true" && !env.TAB_PASSWORD && !demo) throw new Error("Buying needs a password. Set TAB_PASSWORD too.");
-  const store = demo ? { data: { v: 1, seen: {}, totals: {}, typed: {}, reports: {}, buys: [] }, save() {} } : openStore(env.DATA_DIR || path.join(HERE, "data")); if (demo) fillDemo(store.data, clock());
+  const store = demo ? { data: { v: 1, seen: {}, totals: {}, typed: {}, reports: {}, buys: [] }, save() {}, saveSoon() {} } : openStore(env.DATA_DIR || path.join(HERE, "data")); if (demo) fillDemo(store.data, clock());
   const auth = makeAuth(env.TAB_PASSWORD || "", (store.data.signedOut ||= {}));
   const buying = makeBuying({ env: keys, store, settings, fetchImpl }), logToken = (env.REPORT_TOKEN || "").trim(); if (logToken && logToken.length < 20) throw new Error("REPORT_TOKEN needs at least 20 characters.");
   let looked = 0, looking = null;
@@ -36,14 +36,14 @@ export function makeApp({ env = process.env, fetchImpl = fetch, clock = Date.now
         const given = String(req.headers.authorization || "").replace(/^Bearer /, ""), h = (s) => crypto.createHash("sha256").update(s).digest();
         if (!logToken) return send(res, 401, { error: "Reports are off. Set REPORT_TOKEN on the server first." });
         if (!crypto.timingSafeEqual(h(given), h(logToken))) return send(res, 401, { error: "Wrong or missing report token" });
-        const b = await read(req); try { addReport(store.data, b, new Date(clock()).toISOString().slice(0, 10)); } catch (e) { return send(res, 400, { error: e.message }); } store.save(); return send(res, 200, { ok: true });
+        const b = await read(req); try { addReport(store.data, b, new Date(clock()).toISOString().slice(0, 10)); } catch (e) { return send(res, 400, { error: e.message }); } store.saveSoon(); return send(res, 200, { ok: true });
       }
       // Everything else that changes something must come from this page: other sites can't set this header.
       if (post && req.headers["x-tab"] !== "1") return send(res, 403, { error: "Not from this page" });
       const cookie = Object.fromEntries(String(req.headers.cookie || "").split(/;\s*/).map((c) => { const i = c.indexOf("="); return [c.slice(0, i), c.slice(i + 1)]; })), signedIn = demo || !auth.on || auth.ok(cookie.tab, clock());
       const https = env.BEHIND_PROXY === "true" || req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
       if (p === "/api/sign-in" && post) {
-        const b = await read(req), r = auth.check(b.password, from(req), clock()); if (r === "wait") return send(res, 429, { error: "Too many wrong tries. Wait 15 minutes." }); if (!r) return send(res, 401, { error: "That's not the password." });
+        const b = await read(req), r = await auth.check(b.password, from(req), clock()); if (r === "wait") return send(res, 429, { error: "Too many wrong tries. Wait 15 minutes." }); if (!r) return send(res, 401, { error: "That's not the password." });
         const c = auth.pass(clock()); return send(res, 200, { ok: true }, { "Set-Cookie": `tab=${c.value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${c.seconds}${https}` });
       }
       if (!signedIn) return send(res, 401, { error: "Sign in", signIn: true });
@@ -53,7 +53,7 @@ export function makeApp({ env = process.env, fetchImpl = fetch, clock = Date.now
       if (p === "/api/balance" && post) { if (demo) return send(res, 400, { error: "This is the demo, so nothing is saved." }); const b = await read(req); try { typeBalance({ env: keys, store, id: b.id, usd: b.usd, now: clock(), settings }); } catch (e) { return send(res, 400, { error: e.message }); } return send(res, 200, { ok: true }); }
       if (p === "/api/buy/quote" && post) { const b = await read(req); try { return send(res, 200, buying.quote(b.id, b.cents, clock())); } catch (e) { return send(res, 400, { error: e.message }); } }
       if (p === "/api/buy/confirm" && post) {
-        const b = await read(req), r = auth.check(b.password, `browser ${auth.who(cookie.tab, clock())}`, clock()); if (r === "wait") return send(res, 429, { error: "Too many wrong tries. Nothing was bought. Wait 15 minutes." }); if (!r) return send(res, 401, { error: "That's not the password. Nothing was bought." });
+        const b = await read(req), r = await auth.check(b.password, `browser ${auth.who(cookie.tab, clock())}`, clock()); if (r === "wait") return send(res, 429, { error: "Too many wrong tries. Nothing was bought. Wait 15 minutes." }); if (!r) return send(res, 401, { error: "That's not the password. Nothing was bought." });
         try { const out = await buying.confirm(b.ticket, clock()); looked = 0; return send(res, 200, out); } catch (e) { return send(res, 400, { error: e.message }); }
       }
       return send(res, 404, { error: "Not found" });
@@ -67,4 +67,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!open && !["127.0.0.1", "::1", "localhost"].includes(host)) { console.error(`HOST is ${host}, so other computers could reach this. Set TAB_PASSWORD first.`); process.exit(1); }
   let app; try { app = makeApp(); } catch (e) { console.error(e.message); process.exit(1); }
   http.createServer({ requestTimeout: 30_000 }, app).listen(port, host, () => console.log(`AI Tab is at http://${host === "0.0.0.0" ? "localhost" : host}:${port}${process.env.DEMO === "true" ? " (demo, made-up numbers)" : ""}`));
+  for (const x of ["SIGTERM", "SIGINT"]) process.on(x, () => process.exit(0)); // anything not saved yet is saved on the way out
 }

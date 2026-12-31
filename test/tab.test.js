@@ -94,8 +94,13 @@ test("signing out ends the pass itself, even after a restart, and leaves other b
 });
 test("a crowd guessing can't lock the owner out or wipe the count", async () => {
   const { makeAuth } = await import("../lib/auth.js"), a = makeAuth(PW);
-  for (let i = 0; i < 60; i++) a.check("nope", `10.0.0.${i}`, 1000); assert.equal(a.check(PW, "home", 1000), true); assert.equal(a.check("nope", "bad", 1000), false); assert.equal(a.check("nope", "bad", 1000), false); assert.equal(a.check(PW, "bad", 1000), "wait");
-  for (let i = 0; i < 9; i++) a.check("nope", `2001:db8:1:2::${i + 1}`, 1000); assert.equal(a.check(PW, "2001:db8:1:2::ff", 1000), "wait", "one block of long addresses is one place");
+  await Promise.all(Array.from({ length: 60 }, (_, i) => a.check("nope", `10.0.0.${i}`, 1000))); assert.equal(await a.check(PW, "home", 1000), true); assert.equal(await a.check("nope", "bad", 1000), false); assert.equal(await a.check("nope", "bad", 1000), false); assert.equal(await a.check(PW, "bad", 1000), "wait");
+  for (let i = 0; i < 9; i++) await a.check("nope", `2001:db8:1:2::${i + 1}`, 1000); assert.equal(await a.check(PW, "2001:db8:1:2::ff", 1000), "wait", "one block of long addresses is one place");
+});
+test("guesses sent all at once still stop at eight, and reports in a burst are all kept", async () => {
+  const { makeAuth } = await import("../lib/auth.js"), a = makeAuth(PW), r = await Promise.all(Array.from({ length: 30 }, () => a.check("nope", "x", 1000))); assert.equal(r.filter((v) => v === false).length, 8); assert.equal(r.filter((v) => v === "wait").length, 22);
+  const { openStore } = await import("../lib/store.js"), dir = fs.mkdtempSync(path.join(os.tmpdir(), "tab-")), s = openStore(dir), n = () => JSON.parse(fs.readFileSync(path.join(dir, "tab.json"), "utf8")).typed.n;
+  for (let i = 1; i <= 50; i++) { s.data.typed.n = i; s.saveSoon(); } assert.equal(n(), 1); await new Promise((ok) => setTimeout(ok, 1100)); assert.equal(n(), 50);
 });
 test("a copied sign-in stops working after sign-out", async (T) => {
   const a = await start(); T.after(a.stop); const r = await fetch(`${a.base}/api/sign-in`, { method: "POST", headers: { "X-Tab": "1" }, body: JSON.stringify({ password: PW }) }), c = r.headers.get("set-cookie").split(";")[0], see = () => fetch(`${a.base}/api/tab`, { headers: { Cookie: c } }).then((x) => x.status);
