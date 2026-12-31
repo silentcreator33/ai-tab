@@ -1,0 +1,88 @@
+// Everything here runs against pretend companies: no key, no network, no money.
+import test from "node:test"; import assert from "node:assert/strict"; import http from "node:http"; import fs from "node:fs"; import os from "node:os"; import path from "node:path";
+import { makeApp } from "../server.js"; import { noteTotals, addReport } from "../lib/store.js";
+
+const NOW = Date.parse("2026-12-20T15:00:00Z"), PW = "a long enough password";
+const KEYS = { ANTHROPIC_ADMIN_KEY: "sk-ant-admin-SECRET1", OPENAI_ADMIN_KEY: "sk-admin-SECRET2", XAI_MANAGEMENT_KEY: "xai-SECRET3", XAI_TEAM_ID: "team-1", DEEPINFRA_API_KEY: "di-SECRET4", OPENROUTER_MANAGEMENT_KEY: "sk-or-SECRET5" };
+const J = (o, status = 200) => new Response(JSON.stringify(o), { status });
+function world(over = {}) {
+  const seen = []; let di = 1234;
+  const f = async (url, o = {}) => {
+    seen.push({ url, method: o.method, body: o.body && JSON.parse(o.body), headers: o.headers, redirect: o.redirect }); const u = new URL(url), k = u.hostname + u.pathname; if (over[k]) return over[k](u, o);
+    if (k === "api.anthropic.com/v1/organizations/cost_report") return u.searchParams.get("page") ? J({ data: [{ starting_at: "2026-12-20T00:00:00Z", results: [{ amount: "250", model: "claude-x" }] }], has_more: false }) : J({ data: [{ starting_at: "2026-12-01T00:00:00Z", results: [{ amount: "123.45", model: "claude-x" }, { amount: "100", model: null, description: "Web search" }] }, { starting_at: "2026-11-15T00:00:00Z", results: [{ amount: "500", model: "claude-x" }] }], has_more: true, next_page: "p2" });
+    if (k === "api.openai.com/v1/organization/costs") return J({ data: [{ start_time: Date.parse("2026-12-20T00:00:00Z") / 1000, results: [{ amount: { value: 0.054, currency: "usd" }, line_item: "gpt-x, input" }] }], has_more: false });
+    if (k.endsWith("/teams/team-1/usage")) return J({ timeSeries: [{ group: ["Chat grok-x"], dataPoints: [{ timestamp: "2026-12-19T00:00:00Z", values: [1.5] }, { timestamp: "2026-12-20T00:00:00Z", values: [0] }] }] });
+    if (k.endsWith("/postpaid/invoice/preview")) return J({ coreInvoice: { prepaidCredits: { val: "-4500" }, prepaidCreditsUsed: { val: "150" } } });
+    if (k.endsWith("/prepaid/top-up")) return J({ change: { topupStatus: "TO_CHARGE" } });
+    if (k === "api.deepinfra.com/payment/usage") return J({ initial_month: "2026.11", months: [{ period: "2026.11", total_cost: 900, items: [] }, { period: "2026.12", total_cost: di, items: [{ model: { model_name: "maker/model-y" }, cost: di }] }] });
+    if (k === "api.deepinfra.com/payment/checklist") return J({ stripe_balance: -20, recent: 1.5, suspended: false });
+    if (k === "api.deepinfra.com/payment/funds") return J({ checkout_url: null });
+    if (k === "openrouter.ai/api/v1/credits") return J({ data: { total_credits: 10, total_usage: 7.5 } });
+    if (k === "openrouter.ai/api/v1/activity") return J({ data: [{ date: "2026-12-19", model: "a/b", usage: 0.25 }] });
+    throw new Error("unexpected " + url);
+  };
+  return { f, seen, grow: (n) => { di += n; } };
+}
+async function start(env = {}, over) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tab-")), w = world(over), t = { now: NOW }, e = { DATA_DIR: dir, TAB_PASSWORD: PW, ...KEYS, ...env }, s = http.createServer(makeApp({ env: e, fetchImpl: w.f, clock: () => t.now })); await new Promise((r) => s.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${s.address().port}`; let cookie = ""; const go = async (p, body, h = {}) => { const r = await fetch(base + p, { method: body ? "POST" : "GET", headers: { ...(body ? { "Content-Type": "application/json", "X-Tab": "1" } : {}), ...(cookie ? { Cookie: cookie } : {}), ...h }, body: body && JSON.stringify(body) }); const c = r.headers.get("set-cookie"); if (c) cookie = c.split(";")[0]; const text = await r.text(); let d; try { d = JSON.parse(text); } catch { d = text; } return { status: r.status, d, text, r }; };
+  return { go, w, t, dir, base, in: () => go("/api/sign-in", { password: PW }), clear: () => { cookie = ""; }, stop: () => s.close() };
+}
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} is not ${b}`);
+
+test("adds up every company in dollars", async (T) => {
+  const a = await start(); T.after(a.stop); await a.in(); const { d, text } = await a.go("/api/tab"), by = Object.fromEntries(d.list.map((p) => [p.id, p]));
+  near(by.claude.month, 4.7345); near(by.claude.lastMonth, 5); near(by.claude.today, 2.5); near(by.chatgpt.month, 0.054); near(by.grok.month, 1.5); near(by.deepinfra.month, 12.34); near(by.deepinfra.lastMonth, 9); near(by.openrouter.month, 0.25);
+  near(by.grok.balance.usd, 43.5); near(by.deepinfra.balance.usd, 18.5); near(by.openrouter.balance.usd, 2.5); assert.equal(by.openrouter.low, true); assert.equal(by.claude.balance, null);
+  near(d.total, 4.7345 + 0.054 + 1.5 + 12.34 + 0.25); assert.ok(d.models.some((m) => m.model === "maker/model-y")); assert.ok(!/SECRET/.test(text), "no key reaches the page");
+  assert.ok(a.w.seen.every((c) => c.redirect === "error")); assert.ok(!/SECRET/.test(fs.readFileSync(path.join(a.dir, "tab.json"), "utf8")), "no key is written down");
+});
+test("month totals turn into days", () => {
+  const data = { totals: {} }; assert.deepEqual(noteTotals(data, "x", { "2026-12": 5 }, "2026-12-30"), []); noteTotals(data, "x", { "2026-12": 6 }, "2026-12-30"); noteTotals(data, "x", { "2026-12": 6.5, "2027-01": 0.4 }, "2027-01-01");
+  assert.deepEqual(noteTotals(data, "x", { "2026-12": 6.5, "2027-01": 0.4 }, "2027-01-01").map((d) => [d.date, d.usd]), [["2026-12-30", 1], ["2026-12-31", 0.5], ["2027-01-01", 0.4]]);
+});
+test("one company failing keeps its last numbers and hides the key", async (T) => {
+  let bad = false; const a = await start({}, { "api.openai.com/v1/organization/costs": () => bad ? J({ error: { message: "Incorrect API key sk-admin-SECRET2" } }, 401) : J({ data: [{ start_time: NOW / 1000, results: [{ amount: { value: 2 } }] }] }) }); T.after(a.stop); await a.in(); await a.go("/api/tab"); bad = true; a.t.now += 11 * 60_000;
+  const { d, text } = await a.go("/api/tab"), p = d.list.find((x) => x.id === "chatgpt"); near(p.month, 2); assert.match(p.error, /refused the key/); assert.ok(!/SECRET/.test(text));
+});
+test("nothing shows without the password, and guessing is stopped", async (T) => {
+  const a = await start(); T.after(a.stop); for (const p of ["/api/tab"]) assert.equal((await a.go(p)).status, 401); for (const p of ["/api/refresh", "/api/balance", "/api/buy/quote", "/api/buy/confirm"]) assert.equal((await a.go(p, {})).status, 401); assert.equal(a.w.seen.length, 0);
+  for (let i = 0; i < 8; i++) assert.equal((await a.go("/api/sign-in", { password: "nope" })).status, 401); assert.equal((await a.in()).status, 429); a.t.now += 16 * 60_000; assert.equal((await a.in()).status, 200);
+  const good = (await a.in()).r.headers.get("set-cookie"); assert.match(good, /HttpOnly/); assert.match(good, /SameSite=Strict/); a.clear();
+  assert.equal((await a.go("/api/tab", null, { Cookie: `tab=${a.t.now + 9e9}.${"A".repeat(43)}` })).status, 401); assert.equal((await a.go("/api/tab", null, { Cookie: good.split(";")[0] })).status, 200); a.t.now += 31 * 864e5; assert.equal((await a.go("/api/tab", null, { Cookie: good.split(";")[0] })).status, 401);
+});
+test("another site can't press the buttons, and with no password only this computer can look", async (T) => {
+  const a = await start(); T.after(a.stop); await a.in(); assert.equal((await a.go("/api/refresh", {}, { "X-Tab": "" })).status, 403);
+  const b = await start({ TAB_PASSWORD: "" }); T.after(b.stop); assert.equal((await b.go("/api/tab")).status, 200);
+  const r = await new Promise((ok) => http.get({ host: "127.0.0.1", port: new URL(b.base).port, path: "/api/tab", headers: { Host: "evil.example" } }, (x) => ok(x.statusCode))); assert.equal(r, 403);
+  assert.throws(() => makeApp({ env: { DATA_DIR: a.dir, ALLOW_BUYING: "true" } }), /needs a password/); assert.throws(() => makeApp({ env: { DATA_DIR: a.dir, TAB_PASSWORD: "short" } }), /12/);
+});
+const BUY = { ALLOW_BUYING: "true", BUY_MAX_ONCE: "25", BUY_MAX_DAY: "40" }, bought = (a) => a.w.seen.filter((c) => /top-up|\/funds/.test(c.url));
+test("buying is off until it's turned on", async (T) => { const a = await start(); T.after(a.stop); await a.in(); assert.match((await a.go("/api/buy/quote", { id: "grok", cents: 500 })).d.error, /turned off/); assert.ok(!(await a.go("/api/tab")).d.list.some((p) => p.buyHere)); });
+test("a purchase needs a quote, then the password, and happens once", async (T) => {
+  const a = await start(BUY); T.after(a.stop); await a.in(); let q = (await a.go("/api/buy/quote", { id: "grok", cents: 1000 })).d; assert.equal(bought(a).length, 0);
+  assert.equal((await a.go("/api/buy/confirm", { ticket: q.ticket, password: "wrong" })).status, 401); assert.equal(bought(a).length, 0);
+  const two = await Promise.all([1, 2].map(() => a.go("/api/buy/confirm", { ticket: q.ticket, password: PW }))); assert.deepEqual(two.map((x) => x.status).sort(), [200, 400]); assert.equal(bought(a).length, 1); assert.deepEqual(bought(a)[0].body, { amount: { val: "1000" } }); assert.equal(two.find((x) => x.status === 200).d.status, "charging");
+  q = (await a.go("/api/buy/quote", { id: "deepinfra", cents: 2000 })).d; await a.go("/api/buy/confirm", { ticket: q.ticket, password: PW }); assert.deepEqual(bought(a)[1].body, { amount: 2000 });
+  assert.match((await a.go("/api/buy/quote", { id: "grok", cents: 1100 })).d.error, /24 hours/); assert.match((await a.go("/api/buy/quote", { id: "grok", cents: 2600 })).d.error, /at a time/); for (const c of [0, -500, 10.5, "500", null]) assert.equal((await a.go("/api/buy/quote", { id: "grok", cents: c })).status, 400); assert.equal((await a.go("/api/buy/quote", { id: "claude", cents: 500 })).status, 400);
+  q = (await a.go("/api/buy/quote", { id: "grok", cents: 500 })).d; a.t.now += 3 * 60_000; assert.match((await a.go("/api/buy/confirm", { ticket: q.ticket, password: PW })).d.error, /Nothing was bought/); assert.equal(bought(a).length, 2);
+});
+test("no clear answer is never tried again and counts as spent", async (T) => {
+  const a = await start(BUY, { "management-api.x.ai/v1/billing/teams/team-1/prepaid/top-up": () => { throw new Error("socket hang up"); } }); T.after(a.stop); await a.in(); const q = (await a.go("/api/buy/quote", { id: "grok", cents: 2500 })).d, r = await a.go("/api/buy/confirm", { ticket: q.ticket, password: PW }); assert.equal(r.d.status, "unsure"); assert.equal(bought(a).length, 1); assert.match((await a.go("/api/buy/quote", { id: "deepinfra", cents: 2000 })).d.error, /24 hours/);
+});
+test("a refused card doesn't count, and only Stripe's payment page is offered", async (T) => {
+  let link = "https://evil.example/pay"; const a = await start(BUY, { "management-api.x.ai/v1/billing/teams/team-1/prepaid/top-up": () => J({ message: "card declined" }, 402), "api.deepinfra.com/payment/funds": () => J({ checkout_url: link }) }); T.after(a.stop); await a.in();
+  const buy = async (id) => { const q = (await a.go("/api/buy/quote", { id, cents: 2000 })).d; return (await a.go("/api/buy/confirm", { ticket: q.ticket, password: PW })).d; }; let r = await buy("grok"); assert.equal(r.status, "failed"); assert.match(r.why, /card declined/); r = await buy("deepinfra"); assert.equal(r.status, "unsure"); assert.ok(!r.url); link = "https://checkout.stripe.com/c/pay/1"; r = await buy("deepinfra"); assert.equal(r.status, "checkout"); assert.equal(r.url, link);
+});
+test("a typed balance counts down", async (T) => {
+  const a = await start({}, { "api.openai.com/v1/organization/costs": () => J({ data: [{ start_time: NOW / 1000, results: [{ amount: { value: a.spent } }] }] }) }); a.spent = 2; T.after(a.stop); await a.in(); await a.go("/api/tab"); assert.equal((await a.go("/api/balance", { id: "chatgpt", usd: 10 })).status, 200); const left = async () => (await a.go("/api/tab")).d.list.find((p) => p.id === "chatgpt").balance; near((await left()).usd, 10); a.spent = 5; a.t.now += 11 * 60_000; near((await left()).usd, 7); assert.equal((await left()).exact, false); assert.equal((await a.go("/api/balance", { id: "chatgpt", usd: "x" })).status, 400);
+});
+test("your apps can report, and only fill in where a company doesn't", async (T) => {
+  const tok = "r".repeat(24), a = await start({ REPORT_TOKEN: tok }); T.after(a.stop); const H = { Authorization: `Bearer ${tok}` }, say = (b, h = H) => a.go("/api/report", b, h);
+  assert.equal((await say({ provider: "gemini", model: "flash", app: "site", usd: 0.5 }, {})).status, 401); assert.equal((await say({ provider: "gemini", model: "flash", app: "site", usd: 0.5 })).status, 200); await say({ provider: "gemini", model: "flash", app: "site", usd: 0.25 }); await say({ provider: "claude", app: "site", usd: 100 }); assert.equal((await say({ provider: "gemini", usd: -1 })).status, 400); assert.equal((await a.go("/api/tab", null, H)).status, 401);
+  await a.in(); const { d } = await a.go("/api/tab"); near(d.list.find((p) => p.id === "gemini").month, 0.75); near(d.list.find((p) => p.id === "claude").month, 4.7345); near(d.apps[0].usd, 100.75); const data = { reports: {} }; addReport(data, { provider: "__proto__", usd: 1 }, "2026-12-20"); assert.equal({}.x, undefined);
+});
+test("the page is locked down, and the demo needs no key", async (T) => {
+  const a = await start(); T.after(a.stop); const p = await a.go("/"); assert.match(p.r.headers.get("content-security-policy"), /default-src 'none'/); assert.equal((await a.go("/../server.js")).status, 404); assert.equal((await a.go("/lib/providers.js")).status, 404); assert.equal((await a.go("/.env")).status, 404);
+  const b = await start({ DEMO: "true", TAB_PASSWORD: "", ALLOW_BUYING: "true" }); T.after(b.stop); const d = (await b.go("/api/tab")).d; assert.ok(d.demo && d.total > 0 && !d.buying); assert.equal(b.w.seen.length, 0); assert.equal((await b.go("/api/buy/quote", { id: "grok", cents: 500 })).status, 400);
+});

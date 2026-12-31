@@ -1,0 +1,1 @@
+{ "name": "ai-tab", "version": "1.0.0", "description": "What you're spending on every AI company, on one page you run yourself.", "type": "module", "private": true, "license": "MIT", "engines": { "node": ">=20.12" }, "scripts": { "start": "node server.js", "demo": "DEMO=true node server.js", "test": "node --test" } }
