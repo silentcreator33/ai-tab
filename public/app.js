@@ -47,9 +47,9 @@ function draw(t) {
     t.buys.length ? el("section", {}, el("h2", {}, "Bought from here"), el("table", {}, t.buys.map((b) => el("tr", {}, el("td", {}, new Date(b.at).toLocaleDateString("en-US", { month: "short", day: "numeric" })), el("td", {}, `${name(b.id)}: ${({ bought: "bought", charging: "sent to your card", checkout: "checkout opened", failed: "failed, nothing bought", unsure: "not sure, check their site" })[b.status] || b.status}`), el("td", {}, usd(b.cents / 100)))))) : null,
     ask.length ? el("section", {}, el("h2", {}, "Not connected"), el("ul", { class: "tab" }, ask.map((p) => el("li", {}, el("strong", {}, p.name), el("p", { class: "quiet small" }, p.keyHelp), el("p", { class: "small" }, `Set ${p.needs.join(" and ")} on your server. `, el("a", { href: p.keyUrl, target: "_blank", rel: "noreferrer" }, "Get the key")), hide(p))))) : null,
     wait.length ? el("section", {}, el("h2", {}, "Waiting on your own apps"), el("ul", { class: "tab" }, wait.map((p) => el("li", {}, el("strong", {}, p.name), el("p", { class: "quiet small" }, p.note), p.buyUrl ? el("p", { class: "small" }, el("a", { href: p.buyUrl, target: "_blank", rel: "noreferrer" }, `Open ${p.company}'s billing page`)) : null, el("div", { class: "under" }, p.billedAfter ? null : el("button", { class: "plain", type: "button", onclick: () => typeBox(p) }, "Add your balance"), hide(p), p.added ? el("button", { class: "plain", type: "button", onclick: change({ action: "remove", id: p.id }) }, "Remove") : null))))) : null,
-    t.demo ? null : el("section", { "data-testid": "yours" }, el("h2", {}, "Your companies"), el("p", { class: "quiet small" }, "Hide the ones you don't use, and add any that are missing. One you add fills in from your own apps' reports and the balance you type."),
+    t.demo ? null : el("section", { "data-testid": "yours" }, el("h2", {}, "Your companies"), el("p", { class: "quiet small" }, "Hide the ones you don't use. Other AIs has more to pick from, and room for one that isn't listed. One you add fills in from your own apps' reports and the balance you type."),
       tucked.length ? el("ul", { class: "tab" }, tucked.map((p) => el("li", {}, el("div", { class: "under" }, el("span", { class: "quiet" }, `${p.name} is hidden`), el("button", { class: "plain", type: "button", "data-show": p.id, onclick: change({ action: "show", id: p.id }) }, "Show"))))) : null,
-      el("div", { class: "under" }, el("button", { class: "plain", type: "button", "data-testid": "add", onclick: addBox }, "Add a company"))),
+      el("div", { class: "under" }, el("button", { class: "plain", type: "button", "data-testid": "add", onclick: () => addBox(t.more || []) }, "Other AIs"))),
   ].filter(Boolean));
 }
 
@@ -76,9 +76,11 @@ function balancesBox(list) {
       err, el("div", { class: "acts" }, el("button", { type: "button", onclick: shut }, "Cancel"), el("button", { class: "go" }, "Save"))));
   rows[0]?.f.focus();
 }
-function addBox() {
+function addBox(more) {
   const n = el("input", { class: "field", id: "cn", autocomplete: "off", maxlength: 30, required: true }), u = el("input", { class: "field", id: "cu", autocomplete: "off", inputmode: "url", placeholder: "https://" }), err = el("p", { class: "bad", role: "alert" });
-  show(el("h2", {}, "Add a company"), el("form", { onsubmit: async (e) => { e.preventDefault(); try { await api("/api/company", { action: "add", name: n.value, buyUrl: u.value.trim() }); shut(); load(); } catch (x) { err.textContent = x.message; } } }, el("label", { for: "cn" }, "Its name"), n, el("label", { for: "cu" }, "Its billing page (optional)"), u, err, el("div", { class: "acts" }, el("button", { type: "button", onclick: shut }, "Cancel"), el("button", { class: "go" }, "Add")))); n.focus();
+  const pick = (m) => el("button", { class: "chip", type: "button", "data-pick": m.id, onclick: async () => { try { await api("/api/company", { action: "add", pick: m.id }); shut(); load(); } catch (x) { err.textContent = x.message; } } }, m.name);
+  const group = (title, kind) => { const of = more.filter((m) => m.kind === kind); return of.length ? [el("h3", {}, title), el("div", { class: "chips" }, of.map(pick))] : []; };
+  show(el("h2", {}, "Other AIs"), more.length ? el("p", { class: "quiet" }, "Tap one to put it on your tab.") : null, ...group("Run open-source models", "open"), ...group("Make their own models", "own"), el("h3", {}, "One that isn't listed"), el("form", { onsubmit: async (e) => { e.preventDefault(); try { await api("/api/company", { action: "add", name: n.value, buyUrl: u.value.trim() }); shut(); load(); } catch (x) { err.textContent = x.message; } } }, el("label", { for: "cn" }, "Its name"), n, el("label", { for: "cu" }, "Its billing page (optional)"), u, err, el("div", { class: "acts" }, el("button", { type: "button", onclick: shut }, "Cancel"), el("button", { class: "go" }, "Add"))));
 }
 function buyBox(p, t) {
   const opts = [5, 10, 25, 50, 100].filter((n) => n <= t.maxOnce).slice(-3); let amount = opts[0] || t.maxOnce; const err = el("p", { class: "bad", role: "alert" });

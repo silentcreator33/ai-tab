@@ -55,7 +55,7 @@ export function makeApp({ env = process.env, fetchImpl = fetch, clock = Date.now
       if (p === "/api/balance" && post) { if (demo) return send(res, 400, { error: "This is the demo, so nothing is saved." }); const b = await read(req); try { typeBalance({ env: keys, store, id: b.id, usd: b.usd, now: clock(), settings }); } catch (e) { return send(res, 400, { error: e.message }); } return send(res, 200, { ok: true }); }
       if (p === "/api/company" && post) {
         if (demo) return send(res, 400, { error: "This is the demo, so nothing is saved." }); const b = await read(req);
-        try { if (b.action === "add") addCompany({ store, name: b.name, buyUrl: b.buyUrl }); else if (b.action === "remove") removeCompany({ store, id: String(b.id || "") }); else if (b.action === "hide" || b.action === "show") setHidden({ store, id: String(b.id || ""), hidden: b.action === "hide" }); else throw new Error("Not something the tab can do"); } catch (e) { return send(res, 400, { error: e.message }); }
+        try { if (b.action === "add") addCompany({ store, name: b.name, buyUrl: b.buyUrl, pick: b.pick }); else if (b.action === "remove") removeCompany({ store, id: String(b.id || "") }); else if (b.action === "hide" || b.action === "show") setHidden({ store, id: String(b.id || ""), hidden: b.action === "hide" }); else throw new Error("Not something the tab can do"); } catch (e) { return send(res, 400, { error: e.message }); }
         return send(res, 200, { ok: true });
       }
       if (p === "/api/buy/quote" && post) { const b = await read(req); try { return send(res, 200, buying.quote(b.id, b.cents, clock())); } catch (e) { return send(res, 400, { error: e.message }); } }

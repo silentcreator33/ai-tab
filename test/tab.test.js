@@ -150,3 +150,16 @@ test("Meta bills after the fact, so it has no balance to set", async (T) => {
   const r = await a.go("/api/balance", { id: "meta", usd: 20 }); assert.equal(r.status, 400); assert.match(r.d.error, /bills you after/);
   assert.equal((await a.go("/api/balance", { id: "subq", usd: 20 })).d.ok, true);
 });
+test("other AIs can be picked from a ready list, and a SubQ report filed under 'other' counts as SubQ", async (T) => {
+  const tok = "r".repeat(24), a = await start({ REPORT_TOKEN: tok }); T.after(a.stop); await a.in();
+  const tab = async () => (await a.go("/api/tab")).d;
+  let t = await tab(); assert.ok(t.more.some((m) => m.id === "together" && m.kind === "open")); assert.ok(!t.more.some((m) => m.id === "subq"));
+  assert.equal((await a.go("/api/company", { action: "add", pick: "together" })).d.ok, true);
+  t = await tab(); const tg = t.list.find((p) => p.id === "together"); assert.equal(tg.name, "Together AI"); assert.ok(tg.buyUrl.startsWith("https://")); assert.ok(!t.more.some((m) => m.id === "together"));
+  assert.equal((await a.go("/api/company", { action: "add", pick: "together" })).status, 400); assert.equal((await a.go("/api/company", { action: "add", pick: "nope" })).status, 400);
+  await a.go("/api/report", { provider: "together", model: "llama", app: "pushback", usd: 0.2 }, { Authorization: `Bearer ${tok}` }); assert.equal((await tab()).list.find((p) => p.id === "together").month, 0.2);
+  await a.go("/api/report", { provider: "other", model: "subq-savant-1.5", app: "pushback", usd: 0.3 }, { Authorization: `Bearer ${tok}` });
+  t = await tab(); assert.equal(t.list.find((p) => p.id === "subq").month, 0.3); assert.equal(t.list.find((p) => p.id === "other"), undefined);
+  await a.go("/api/report", { provider: "other", model: "mystery", app: "pushback", usd: 0.1 }, { Authorization: `Bearer ${tok}` }); assert.equal((await tab()).list.find((p) => p.id === "other").name, "Other");
+  await a.go("/api/report", { provider: "groq", model: "x", app: "pushback", usd: 0.1 }, { Authorization: `Bearer ${tok}` }); assert.equal((await tab()).list.find((p) => p.id === "groq").name, "Groq", "a listed company your apps report under shows by its real name");
+});

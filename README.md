@@ -41,7 +41,7 @@ Days are UTC, because that's how the companies bill.
 
 ## Your companies
 
-At the bottom of the page, hide the companies you don't use and add any that are missing. One you add fills in from your own apps' reports and the balance you type. A company that has cost you something this month always shows, hidden or not.
+At the bottom of the page, hide the companies you don't use. "Other AIs" has a list of more to add in one tap (Together, Groq, Mistral and so on), and room for one that isn't listed. One you add fills in from your own apps' reports and the balance you type. A company that has cost you something this month always shows, hidden or not.
 
 You can also install the page as an app: in your phone's browser menu, choose "Add to Home screen".
 
