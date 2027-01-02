@@ -144,3 +144,9 @@ test("companies can be hidden, shown, added and removed, and spending can't be h
   await co({ action: "hide", id: "openrouter" }); const saved = JSON.parse(fs.readFileSync(path.join(a.dir, "tab.json"), "utf8")); assert.equal(saved.hidden.openrouter, true);
   a.clear(); assert.equal((await a.go("/api/company", { action: "hide", id: "meta" })).status, 401, "signed out can't change it");
 });
+test("Meta bills after the fact, so it has no balance to set", async (T) => {
+  const a = await start({}); T.after(a.stop); await a.in();
+  const meta = (await a.go("/api/tab")).d.list.find((p) => p.id === "meta"); assert.equal(meta.billedAfter, true); assert.equal(meta.balance, null);
+  const r = await a.go("/api/balance", { id: "meta", usd: 20 }); assert.equal(r.status, 400); assert.match(r.d.error, /bills you after/);
+  assert.equal((await a.go("/api/balance", { id: "subq", usd: 20 })).d.ok, true);
+});

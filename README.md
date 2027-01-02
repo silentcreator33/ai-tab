@@ -31,7 +31,8 @@ Open http://localhost:8787.
 | Grok | By day and model | Yes | Yes | Management key and team ID |
 | DeepInfra | By month and model | Yes | Yes | Normal key |
 | OpenRouter | By day and model, last 30 days | Yes | Link | Management key, read-only |
-| Gemini, Meta AI, SubQ | From your own apps' reports | You type it once, then it counts down | Link | None |
+| Gemini, SubQ | From your own apps' reports | You type it once, then it counts down | Link | None |
+| Meta AI | From your own apps' reports | None: Meta bills each day for what you used | Link | None |
 | Any other you add | From your own apps' reports | You type it once, then it counts down | Your link | None |
 
 Days are UTC, because that's how the companies bill.
