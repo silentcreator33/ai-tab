@@ -120,3 +120,27 @@ test("a password with an emoji works even when it arrives in pieces", async (T) 
   const a = await start({ TAB_PASSWORD: "bike shop key 🔑" }); T.after(a.stop); const body = Buffer.from(JSON.stringify({ password: "bike shop key 🔑" })), cut = body.indexOf(0xf0) + 2, u = new URL(a.base);
   const code = await new Promise((ok, no) => { const r = http.request({ host: u.hostname, port: u.port, path: "/api/sign-in", method: "POST", headers: { "X-Tab": "1", "Content-Length": body.length } }, (x) => { x.resume(); ok(x.statusCode); }); r.on("error", no); r.write(body.subarray(0, cut)); setTimeout(() => r.end(body.subarray(cut)), 60); }); assert.equal(code, 200);
 });
+test("companies can be hidden, shown, added and removed, and spending can't be hidden", async (T) => {
+  const tok = "r".repeat(24), a = await start({ REPORT_TOKEN: tok }); T.after(a.stop); await a.in();
+  const tab = async () => (await a.go("/api/tab")).d, co = async (b) => { const r = await a.go("/api/company", b); return { status: r.status, ...r.d }; }, find = async (id) => (await tab()).list.find((p) => p.id === id);
+  assert.ok(await find("subq"), "SubQ is on the tab");
+  assert.equal((await co({ action: "hide", id: "meta" })).ok, true); assert.equal((await find("meta")).hidden, true);
+  assert.equal((await co({ action: "show", id: "meta" })).ok, true); assert.equal((await find("meta")).hidden, false);
+  // Hidden, then it costs something: it shows again, and the total counts it.
+  await co({ action: "hide", id: "subq" }); const before = (await tab()).total;
+  await a.go("/api/report", { provider: "subq", model: "savant", app: "pushback", usd: 0.5 }, { Authorization: `Bearer ${tok}` });
+  const s = await find("subq"); assert.equal(s.hidden, false); assert.equal(s.month, 0.5); assert.equal(Math.round(((await tab()).total - before) * 100), 50);
+  // One of your own.
+  assert.equal((await co({ action: "add", name: "My Host", buyUrl: "https://example.com/billing" })).ok, true);
+  const mine = await find("my-host"); assert.equal(mine.name, "My Host"); assert.equal(mine.added, true); assert.equal(mine.buyUrl, "https://example.com/billing");
+  assert.equal((await co({ action: "add", name: "My Host" })).status, 400, "no doubles"); assert.equal((await co({ action: "add", name: "Claude" })).status, 400);
+  assert.equal((await co({ action: "add", name: "Bad", buyUrl: "javascript:alert(1)" })).status, 400); assert.equal((await co({ action: "add", name: "<>" })).status, 400);
+  assert.equal((await a.go("/api/balance", { id: "my-host", usd: 12 })).d.ok, true); assert.equal((await find("my-host")).balance.usd, 12);
+  assert.equal((await co({ action: "remove", id: "my-host" })).ok, true); assert.equal(await find("my-host"), undefined);
+  assert.equal((await co({ action: "remove", id: "claude" })).status, 400); assert.equal((await co({ action: "hide", id: "nope" })).status, 400);
+  // A name your apps report under that nobody added shows up by itself.
+  await a.go("/api/report", { provider: "newco", model: "m", app: "x", usd: 0.1 }, { Authorization: `Bearer ${tok}` }); assert.equal((await find("newco")).month, 0.1);
+  // It survives a restart.
+  await co({ action: "hide", id: "openrouter" }); const saved = JSON.parse(fs.readFileSync(path.join(a.dir, "tab.json"), "utf8")); assert.equal(saved.hidden.openrouter, true);
+  a.clear(); assert.equal((await a.go("/api/company", { action: "hide", id: "meta" })).status, 401, "signed out can't change it");
+});

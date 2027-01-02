@@ -1,6 +1,6 @@
 // AI Tab: what you owe the AI companies, on one page. No packages to install: this is all of it.
 import http from "node:http"; import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url";
-import { openStore, addReport } from "./lib/store.js"; import { refresh, summary, typeBalance } from "./lib/tab.js"; import { makeBuying } from "./lib/buying.js"; import { makeAuth } from "./lib/auth.js"; import { DEMO_ENV, fillDemo } from "./lib/demo.js"; import crypto from "node:crypto";
+import { openStore, addReport } from "./lib/store.js"; import { refresh, summary, typeBalance, addCompany, removeCompany, setHidden } from "./lib/tab.js"; import { makeBuying } from "./lib/buying.js"; import { makeAuth } from "./lib/auth.js"; import { DEMO_ENV, fillDemo } from "./lib/demo.js"; import crypto from "node:crypto";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FILES = { "/": ["index.html", "text/html"], "/app.js": ["app.js", "text/javascript"], "/style.css": ["style.css", "text/css"], "/icon.svg": ["icon.svg", "image/svg+xml"],
@@ -13,7 +13,7 @@ export function makeApp({ env = process.env, fetchImpl = fetch, clock = Date.now
   const demo = env.DEMO === "true", keys = demo ? DEMO_ENV : env;
   const settings = { demo, buying: env.ALLOW_BUYING === "true" && Boolean(env.TAB_PASSWORD) && !demo, maxOnce: money(env.BUY_MAX_ONCE, 25), maxDay: money(env.BUY_MAX_DAY, 50), lowAt: money(env.LOW_AT, 5) };
   if (env.ALLOW_BUYING === "true" && !env.TAB_PASSWORD && !demo) throw new Error("Buying needs a password. Set TAB_PASSWORD too.");
-  const store = demo ? { data: { v: 1, seen: {}, totals: {}, typed: {}, reports: {}, buys: [] }, save() {}, saveSoon() {} } : openStore(env.DATA_DIR || path.join(HERE, "data")); if (demo) fillDemo(store.data, clock());
+  const store = demo ? { data: { v: 1, seen: {}, totals: {}, typed: {}, reports: {}, buys: [], custom: [], hidden: {} }, save() {}, saveSoon() {} } : openStore(env.DATA_DIR || path.join(HERE, "data")); if (demo) fillDemo(store.data, clock());
   const auth = makeAuth(env.TAB_PASSWORD || "", (store.data.signedOut ||= {}));
   const buying = makeBuying({ env: keys, store, settings, fetchImpl }), logToken = (env.REPORT_TOKEN || "").trim(); if (logToken && logToken.length < 20) throw new Error("REPORT_TOKEN needs at least 20 characters.");
   let looked = 0, looking = null;
@@ -53,6 +53,11 @@ export function makeApp({ env = process.env, fetchImpl = fetch, clock = Date.now
       if (p === "/api/tab" && req.method === "GET") { await look(false); return send(res, 200, { ...summary({ env: keys, store, now: clock(), settings }), signedIn: auth.on && !demo }); }
       if (p === "/api/refresh" && post) { await look(true); return send(res, 200, { ok: true }); }
       if (p === "/api/balance" && post) { if (demo) return send(res, 400, { error: "This is the demo, so nothing is saved." }); const b = await read(req); try { typeBalance({ env: keys, store, id: b.id, usd: b.usd, now: clock(), settings }); } catch (e) { return send(res, 400, { error: e.message }); } return send(res, 200, { ok: true }); }
+      if (p === "/api/company" && post) {
+        if (demo) return send(res, 400, { error: "This is the demo, so nothing is saved." }); const b = await read(req);
+        try { if (b.action === "add") addCompany({ store, name: b.name, buyUrl: b.buyUrl }); else if (b.action === "remove") removeCompany({ store, id: String(b.id || "") }); else if (b.action === "hide" || b.action === "show") setHidden({ store, id: String(b.id || ""), hidden: b.action === "hide" }); else throw new Error("Not something the tab can do"); } catch (e) { return send(res, 400, { error: e.message }); }
+        return send(res, 200, { ok: true });
+      }
       if (p === "/api/buy/quote" && post) { const b = await read(req); try { return send(res, 200, buying.quote(b.id, b.cents, clock())); } catch (e) { return send(res, 400, { error: e.message }); } }
       if (p === "/api/buy/confirm" && post) {
         const b = await read(req), r = await auth.check(b.password, `browser ${auth.who(cookie.tab, clock())}`, clock()); if (r === "wait") return send(res, 429, { error: "Too many wrong tries. Nothing was bought. Wait 15 minutes." }); if (!r) return send(res, 401, { error: "That's not the password. Nothing was bought." });

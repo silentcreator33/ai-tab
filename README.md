@@ -31,11 +31,18 @@ Open http://localhost:8787.
 | Grok | By day and model | Yes | Yes | Management key and team ID |
 | DeepInfra | By month and model | Yes | Yes | Normal key |
 | OpenRouter | By day and model, last 30 days | Yes | Link | Management key, read-only |
-| Gemini, Meta AI | From your own apps' reports | You type it once, then it counts down | Link | None |
+| Gemini, Meta AI, SubQ | From your own apps' reports | You type it once, then it counts down | Link | None |
+| Any other you add | From your own apps' reports | You type it once, then it counts down | Your link | None |
 
 Days are UTC, because that's how the companies bill.
 
 **Status:** built from each company's published documentation and tested against pretend versions of them. If a real account gives you a number that doesn't match the company's own page, please open an issue (without your keys).
+
+## Your companies
+
+At the bottom of the page, hide the companies you don't use and add any that are missing. One you add fills in from your own apps' reports and the balance you type. A company that has cost you something this month always shows, hidden or not.
+
+You can also install the page as an app: in your phone's browser menu, choose "Add to Home screen".
 
 ## Buying
 
@@ -58,7 +65,7 @@ curl -X POST https://your-tab/api/report \
   -d '{"provider":"gemini","model":"gemini-flash","app":"my-site","usd":0.0021}'
 ```
 
-`provider` is one of `claude`, `chatgpt`, `grok`, `deepinfra`, `openrouter`, `gemini`, `meta`. For a company that already gives its own numbers, reports are only used to show which app spent it, so nothing is counted twice.
+`provider` is one of `claude`, `chatgpt`, `grok`, `deepinfra`, `openrouter`, `gemini`, `meta`, `subq`, or the id of a company you added (its name in small letters, with dashes for spaces). A name the tab hasn't seen before shows up as a company by itself. For a company that already gives its own numbers, reports are only used to show which app spent it, so nothing is counted twice.
 
 ## Put it online
 

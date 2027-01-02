@@ -16,7 +16,10 @@ function door(msg) {
 }
 
 function draw(t) {
-  const name = (id) => t.list.find((p) => p.id === id)?.name || id, on = t.list.filter((p) => p.from !== "none"), off = t.list.filter((p) => p.from === "none");
+  const name = (id) => t.list.find((p) => p.id === id)?.name || id, seen = t.list.filter((p) => !p.hidden), tucked = t.list.filter((p) => p.hidden), on = seen.filter((p) => p.from !== "none"), off = seen.filter((p) => p.from === "none");
+  const change = (body) => async () => { try { await api("/api/company", body); load(); } catch (x) { show(el("h2", {}, "That didn't work"), el("p", {}, x.message), el("div", { class: "acts" }, el("button", { class: "go", type: "button", onclick: shut }, "OK"))); } };
+  // Hiding is for companies you don't use: one that has cost you something this month always shows.
+  const hide = (p) => (p.month > 0 ? null : el("button", { class: "plain", type: "button", "data-hide": p.id, onclick: change({ action: "hide", id: p.id }) }, "Hide"));
   const sums = t.days.map((d) => Object.values(d.by).reduce((a, b) => a + b, 0)), top = Math.max(...sums, 0), step = top > 0 ? [1, 2, 5, 10].map((k) => k * 10 ** Math.floor(Math.log10(top / 2))).find((k) => top / k <= 3) || top : 1;
   const point = (b, d, i) => { tip.replaceChildren(el("strong", {}, `${when(d.date)}: ${usd(sums[i])}`), ...Object.entries(d.by).sort((x, y) => y[1] - x[1]).map(([id, v]) => el("div", {}, `${name(id)} ${usd(v)}`))); tip.hidden = false; const r = b.getBoundingClientRect(); tip.style.left = `${Math.min(Math.max(8, r.left - 60), innerWidth - tip.offsetWidth - 8)}px`; tip.style.top = `${Math.max(8, r.top - tip.offsetHeight + 20)}px`; };
   const bars = t.days.map((d, i) => { const bar = el("i"); bar.style.height = `${top ? (sums[i] / top) * 100 : 0}%`; const b = el("button", { type: "button", "aria-label": `${when(d.date)}, ${usd(sums[i])}`, onmouseenter: () => point(b, d, i), onfocus: () => point(b, d, i), onclick: () => point(b, d, i), onmouseleave: () => { tip.hidden = true; }, onblur: () => { tip.hidden = true; } }, bar); return b; });
@@ -24,7 +27,8 @@ function draw(t) {
   const line = (p) => el("li", { "data-id": p.id }, el("div", { class: "row" }, el("span", {}, p.name), el("span", { class: "dots" }), el("b", {}, p.never ? "Not read yet" : usd(p.month))),
     el("div", { class: "under" }, p.balance ? el("span", { class: p.low ? "low" : "quiet" }, `${p.balance.exact ? "" : "About "}${usd(p.balance.usd)} left${p.low ? ", running low" : ""}`) : null,
       !p.balance || !p.balance.exact ? el("button", { class: "plain", type: "button", onclick: () => typeBox(p) }, p.balance ? "Correct it" : "Add your balance") : null,
-      p.buyHere ? el("button", { class: "buy", type: "button", onclick: () => buyBox(p, t) }, "Buy more") : el("a", { class: "buy", href: p.buyUrl, target: "_blank", rel: "noreferrer" }, "Buy on their site")),
+      hide(p),
+      p.buyHere ? el("button", { class: "buy", type: "button", onclick: () => buyBox(p, t) }, "Buy more") : p.buyUrl ? el("a", { class: "buy", href: p.buyUrl, target: "_blank", rel: "noreferrer" }, "Buy on their site") : null),
     p.error ? el("p", { class: "bad small" }, `${p.error}${p.at ? ` Showing numbers from ${ago(p.at)}.` : ""}`) : null, p.note ? el("p", { class: "quiet small" }, p.note) : null);
   const ask = off.filter((p) => p.canRead), wait = off.filter((p) => !p.canRead), newest = Math.max(0, ...t.list.map((p) => p.at));
   app.replaceChildren(...[
@@ -39,8 +43,11 @@ function draw(t) {
     t.models.length ? el("section", {}, el("h2", {}, "Which models cost the most this month"), el("table", {}, t.models.slice(0, 8).map((m) => el("tr", {}, el("td", {}, m.model), el("td", {}, name(m.provider)), el("td", {}, usd(m.usd)))))) : null,
     t.apps.length ? el("section", {}, el("h2", {}, "Which of your apps spent it this month"), el("p", { class: "quiet small" }, "Only counts apps you've set up to report."), el("table", {}, t.apps.map((a) => el("tr", {}, el("td", {}, a.app), el("td", {}, usd(a.usd)))))) : null,
     t.buys.length ? el("section", {}, el("h2", {}, "Bought from here"), el("table", {}, t.buys.map((b) => el("tr", {}, el("td", {}, new Date(b.at).toLocaleDateString("en-US", { month: "short", day: "numeric" })), el("td", {}, `${name(b.id)}: ${({ bought: "bought", charging: "sent to your card", checkout: "checkout opened", failed: "failed, nothing bought", unsure: "not sure, check their site" })[b.status] || b.status}`), el("td", {}, usd(b.cents / 100)))))) : null,
-    ask.length ? el("section", {}, el("h2", {}, "Not connected"), el("ul", { class: "tab" }, ask.map((p) => el("li", {}, el("strong", {}, p.name), el("p", { class: "quiet small" }, p.keyHelp), el("p", { class: "small" }, `Set ${p.needs.join(" and ")} on your server. `, el("a", { href: p.keyUrl, target: "_blank", rel: "noreferrer" }, "Get the key")))))) : null,
-    wait.length ? el("section", {}, el("h2", {}, "Waiting on your own apps"), el("ul", { class: "tab" }, wait.map((p) => el("li", {}, el("strong", {}, p.name), el("p", { class: "quiet small" }, p.note), el("p", { class: "small" }, el("a", { href: p.buyUrl, target: "_blank", rel: "noreferrer" }, `Open ${p.company}'s billing page`)))))) : null,
+    ask.length ? el("section", {}, el("h2", {}, "Not connected"), el("ul", { class: "tab" }, ask.map((p) => el("li", {}, el("strong", {}, p.name), el("p", { class: "quiet small" }, p.keyHelp), el("p", { class: "small" }, `Set ${p.needs.join(" and ")} on your server. `, el("a", { href: p.keyUrl, target: "_blank", rel: "noreferrer" }, "Get the key")), hide(p))))) : null,
+    wait.length ? el("section", {}, el("h2", {}, "Waiting on your own apps"), el("ul", { class: "tab" }, wait.map((p) => el("li", {}, el("strong", {}, p.name), el("p", { class: "quiet small" }, p.note), p.buyUrl ? el("p", { class: "small" }, el("a", { href: p.buyUrl, target: "_blank", rel: "noreferrer" }, `Open ${p.company}'s billing page`)) : null, el("div", { class: "under" }, el("button", { class: "plain", type: "button", onclick: () => typeBox(p) }, "Add your balance"), hide(p), p.added ? el("button", { class: "plain", type: "button", onclick: change({ action: "remove", id: p.id }) }, "Remove") : null))))) : null,
+    t.demo ? null : el("section", { "data-testid": "yours" }, el("h2", {}, "Your companies"), el("p", { class: "quiet small" }, "Hide the ones you don't use, and add any that are missing. One you add fills in from your own apps' reports and the balance you type."),
+      tucked.length ? el("ul", { class: "tab" }, tucked.map((p) => el("li", {}, el("div", { class: "under" }, el("span", { class: "quiet" }, `${p.name} is hidden`), el("button", { class: "plain", type: "button", "data-show": p.id, onclick: change({ action: "show", id: p.id }) }, "Show"))))) : null,
+      el("div", { class: "under" }, el("button", { class: "plain", type: "button", "data-testid": "add", onclick: addBox }, "Add a company"))),
   ].filter(Boolean));
 }
 
@@ -49,6 +56,10 @@ const shut = () => { box.close(); };
 function typeBox(p) {
   const f = el("input", { class: "field", id: "bal", inputmode: "decimal", placeholder: "0.00", autocomplete: "off" }), err = el("p", { class: "bad", role: "alert" });
   show(el("h2", {}, `How much is left at ${p.company}?`), el("p", { class: "quiet" }, `${p.name} doesn't say, so type what their billing page shows. The tab counts down from there as you spend.`), el("form", { onsubmit: async (e) => { e.preventDefault(); try { await api("/api/balance", { id: p.id, usd: Number(f.value.replace(/[$,\s]/g, "") || NaN) }); shut(); load(); } catch (x) { err.textContent = x.message; } } }, el("label", { for: "bal" }, "Dollars left"), f, err, el("div", { class: "acts" }, el("button", { type: "button", onclick: shut }, "Cancel"), el("button", { class: "go" }, "Save")), el("p", { class: "small" }, el("a", { href: p.buyUrl, target: "_blank", rel: "noreferrer" }, "Open their billing page"))));
+}
+function addBox() {
+  const n = el("input", { class: "field", id: "cn", autocomplete: "off", maxlength: 30, required: true }), u = el("input", { class: "field", id: "cu", autocomplete: "off", inputmode: "url", placeholder: "https://" }), err = el("p", { class: "bad", role: "alert" });
+  show(el("h2", {}, "Add a company"), el("form", { onsubmit: async (e) => { e.preventDefault(); try { await api("/api/company", { action: "add", name: n.value, buyUrl: u.value.trim() }); shut(); load(); } catch (x) { err.textContent = x.message; } } }, el("label", { for: "cn" }, "Its name"), n, el("label", { for: "cu" }, "Its billing page (optional)"), u, err, el("div", { class: "acts" }, el("button", { type: "button", onclick: shut }, "Cancel"), el("button", { class: "go" }, "Add")))); n.focus();
 }
 function buyBox(p, t) {
   const opts = [5, 10, 25, 50, 100].filter((n) => n <= t.maxOnce).slice(-3); let amount = opts[0] || t.maxOnce; const err = el("p", { class: "bad", role: "alert" });
