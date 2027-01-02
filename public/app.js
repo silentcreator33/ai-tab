@@ -3,6 +3,8 @@ const app = document.getElementById("app"), box = document.getElementById("box")
 const el = (tag, props = {}, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(props)) { if (v == null || v === false) continue; if (k === "class") n.className = v; else if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else if (k in n && typeof v !== "string") n[k] = v; else n.setAttribute(k, v); } n.append(...kids.flat().filter((x) => x != null && x !== false && x !== "")); return n; };
 const usd = (n) => { const a = Math.abs(n), s = a > 0 && a < 0.01 ? "under 1¢" : `$${a.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; return n < 0 && a >= 0.005 ? `-${s}` : s; };
 const when = (d, o = { month: "short", day: "numeric" }) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { ...o, timeZone: "UTC" });
+// The tab's day is the companies' day (UTC). This is when it turns over on your own clock, such as "6 PM".
+const resetsAt = new Date(new Date().setUTCHours(24, 0, 0, 0)).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(":00", "");
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} minute${m === 1 ? "" : "s"} ago` : m < 2880 ? `${Math.round(m / 60)} hours ago` : `${Math.round(m / 1440)} days ago`; };
 async function api(path, body) { let r; try { r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json", "X-Tab": "1" }, body: JSON.stringify(body) } : {}); } catch { throw Object.assign(new Error("Can't reach the tab."), { lost: true }); } const d = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(d.error || "Something went wrong."), { signIn: d.signIn, status: r.status }); return d; }
 
@@ -26,7 +28,7 @@ function draw(t) {
   const grid = top ? [1, 2, 3].map((k) => k * step).filter((v) => v <= top).map((v) => { const g = el("div", { class: "grid", "aria-hidden": "true" }, el("span", {}, `$${v < 1 ? v.toFixed(2) : v}`)); g.style.bottom = `${(v / top) * 100}%`; return g; }) : [];
   const line = (p) => el("li", { "data-id": p.id }, el("div", { class: "row" }, el("span", {}, p.name), el("span", { class: "dots" }), el("b", {}, p.never ? "Not read yet" : usd(p.month))),
     el("div", { class: "under" }, p.balance ? el("span", { class: p.low ? "low" : "quiet" }, `${p.balance.exact ? "" : "About "}${usd(p.balance.usd)} left${p.low ? ", running low" : ""}`) : null,
-      p.billedAfter ? el("span", { class: "quiet small" }, "Billed daily, no balance") : !p.balance || !p.balance.exact ? el("button", { class: "plain", type: "button", onclick: () => typeBox(p) }, p.balance ? "Correct it" : "Add your balance") : null,
+      p.billedAfter ? el("span", { class: "quiet small", "data-today": p.id }, `${usd(p.today || 0)} today, billed daily (resets ${resetsAt})`) : !p.balance || !p.balance.exact ? el("button", { class: "plain", type: "button", onclick: () => typeBox(p) }, p.balance ? "Correct it" : "Add your balance") : null,
       hide(p),
       p.buyHere ? el("button", { class: "buy", type: "button", onclick: () => buyBox(p, t) }, "Buy more") : p.buyUrl ? el("a", { class: "buy", href: p.buyUrl, target: "_blank", rel: "noreferrer" }, "Buy on their site") : null),
     p.error ? el("p", { class: "bad small" }, `${p.error}${p.at ? ` Showing numbers from ${ago(p.at)}.` : ""}`) : null, p.note ? el("p", { class: "quiet small" }, p.note) : null);
