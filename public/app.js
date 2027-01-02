@@ -36,7 +36,7 @@ function draw(t) {
     t.demo ? el("p", { class: "say" }, "This is a demo. Every number here is made up.") : null,
     el("div", { class: "total", "data-testid": "total" }, usd(t.total)),
     el("p", { class: "quiet" }, `spent so far in ${when(`${t.month}-01`, { month: "long" })}. Last month was ${usd(t.lastMonth)}.${t.pace ? ` At this pace the month ends near ${usd(t.pace)}.` : ""}`),
-    el("div", { class: "under" }, el("span", { class: "quiet small" }, newest ? `Checked ${ago(newest)}` : ""), el("button", { class: "plain", type: "button", onclick: async (e) => { e.target.disabled = true; e.target.textContent = "Checking…"; try { await api("/api/refresh", {}); } catch { /* load() says what's wrong */ } load(); } }, "Check again")),
+    el("div", { class: "under" }, el("span", { class: "quiet small" }, newest ? `Checked ${ago(newest)}` : ""), !t.demo && seen.some(needsTyping) ? el("button", { class: "plain", type: "button", "data-testid": "balances", onclick: () => balancesBox(seen.filter(needsTyping)) }, "Set my balances") : null, el("button", { class: "plain", type: "button", onclick: async (e) => { e.target.disabled = true; e.target.textContent = "Checking…"; try { await api("/api/refresh", {}); } catch { /* load() says what's wrong */ } load(); } }, "Check again")),
     on.length ? el("ul", { class: "tab" }, on.map(line)) : el("p", { class: "say" }, "No companies are connected yet. Add a key for one below and it shows up here."),
     top > 0 ? el("section", {}, el("h2", {}, "Each day, last 30 days"), el("div", { class: "chart" }, grid, bars), el("div", { class: "ends" }, el("span", {}, when(t.days[0].date)), el("span", {}, "Today")), t.list.some((p) => p.id === "deepinfra" && p.connected) ? el("p", { class: "quiet small" }, "DeepInfra only gives month totals, so its days start from when you connected it.") : null,
       el("details", {}, el("summary", {}, "See the days as a table"), el("table", {}, el("tr", {}, el("th", {}, "Day"), el("th", {}, "Spent")), [...t.days].map((d, i) => [d, sums[i]]).reverse().map(([d, s]) => el("tr", {}, el("td", {}, when(d.date)), el("td", {}, usd(s))))))) : null,
@@ -56,6 +56,23 @@ const shut = () => { box.close(); };
 function typeBox(p) {
   const f = el("input", { class: "field", id: "bal", inputmode: "decimal", placeholder: "0.00", autocomplete: "off" }), err = el("p", { class: "bad", role: "alert" });
   show(el("h2", {}, `How much is left at ${p.company}?`), el("p", { class: "quiet" }, `${p.name} doesn't say, so type what their billing page shows. The tab counts down from there as you spend.`), el("form", { onsubmit: async (e) => { e.preventDefault(); try { await api("/api/balance", { id: p.id, usd: Number(f.value.replace(/[$,\s]/g, "") || NaN) }); shut(); load(); } catch (x) { err.textContent = x.message; } } }, el("label", { for: "bal" }, "Dollars left"), f, err, el("div", { class: "acts" }, el("button", { type: "button", onclick: shut }, "Cancel"), el("button", { class: "go" }, "Save")), el("p", { class: "small" }, el("a", { href: p.buyUrl, target: "_blank", rel: "noreferrer" }, "Open their billing page"))));
+}
+// A company that doesn't tell the tab what's left: the number is typed once and counted down from there.
+const needsTyping = (p) => !p.balance || !p.balance.exact;
+/** Every balance that has to be typed, on one screen, each beside a link to where the number is. */
+function balancesBox(list) {
+  const err = el("p", { class: "bad", role: "alert" });
+  const rows = list.map((p) => { const was = p.balance ? String(p.balance.usd) : "", f = el("input", { class: "field", id: `b-${p.id}`, inputmode: "decimal", placeholder: "0.00", autocomplete: "off", value: was }); return { p, f, was }; });
+  show(el("h2", {}, "Set my balances"), el("p", { class: "quiet" }, "These companies don't say what's left, so type what each billing page shows. The tab counts down from there as you spend. Leave any you don't want blank."),
+    el("form", { onsubmit: async (e) => { e.preventDefault(); err.textContent = "";
+      const todo = rows.filter((r) => r.f.value.trim() !== "" && r.f.value.trim() !== r.was);
+      const bad = todo.find((r) => !/^\d+(\.\d+)?$/.test(r.f.value.replace(/[$,\s]/g, "")));
+      if (bad) { err.textContent = `${bad.p.name}: type an amount in dollars, like 12.50`; bad.f.focus(); return; }
+      for (const r of todo) { try { await api("/api/balance", { id: r.p.id, usd: Number(r.f.value.replace(/[$,\s]/g, "")) }); r.was = r.f.value.trim(); } catch (x) { err.textContent = `${r.p.name}: ${x.message}`; r.f.focus(); load(); return; } }
+      shut(); load(); } },
+      rows.map((r) => el("div", { class: "bal" }, el("label", { for: `b-${r.p.id}` }, `${r.p.name}, dollars left`), r.f, r.p.buyUrl ? el("p", { class: "small" }, el("a", { href: r.p.buyUrl, target: "_blank", rel: "noreferrer" }, `Open ${r.p.company}'s billing page`)) : null)),
+      err, el("div", { class: "acts" }, el("button", { type: "button", onclick: shut }, "Cancel"), el("button", { class: "go" }, "Save"))));
+  rows[0]?.f.focus();
 }
 function addBox() {
   const n = el("input", { class: "field", id: "cn", autocomplete: "off", maxlength: 30, required: true }), u = el("input", { class: "field", id: "cu", autocomplete: "off", inputmode: "url", placeholder: "https://" }), err = el("p", { class: "bad", role: "alert" });

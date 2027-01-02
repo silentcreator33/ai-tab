@@ -32,3 +32,4 @@ dialog h2, .door h2 { margin: 0 0 8px; font-size: 20px; } dialog p { margin: 8px
 .acts { display: flex; gap: 10px; margin-top: 12px; } .acts button { flex: 1; min-height: 48px; border-radius: 8px; border: 1px solid var(--line); background: none; font-weight: 650; } .acts .go { background: var(--go); color: var(--go-ink); border-color: transparent; }
 .door { max-width: 360px; margin: 18vh auto 0; }
 .say { border-left: 4px solid var(--warn); padding: 4px 0 4px 12px; margin: 18px 0 0; }
+.bal { margin: 16px 0 0; } .bal label { display: block; margin: 0 0 6px; font-weight: 600; } .bal .field { width: 100%; box-sizing: border-box; } .bal .small { margin: 6px 0 0; }
