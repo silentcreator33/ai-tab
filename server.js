@@ -3,8 +3,10 @@ import http from "node:http"; import fs from "node:fs"; import path from "node:p
 import { openStore, addReport } from "./lib/store.js"; import { refresh, summary, typeBalance } from "./lib/tab.js"; import { makeBuying } from "./lib/buying.js"; import { makeAuth } from "./lib/auth.js"; import { DEMO_ENV, fillDemo } from "./lib/demo.js"; import crypto from "node:crypto";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const FILES = { "/": ["index.html", "text/html"], "/app.js": ["app.js", "text/javascript"], "/style.css": ["style.css", "text/css"], "/icon.svg": ["icon.svg", "image/svg+xml"] };
-const SAFE = { "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "Cross-Origin-Opener-Policy": "same-origin" };
+const FILES = { "/": ["index.html", "text/html"], "/app.js": ["app.js", "text/javascript"], "/style.css": ["style.css", "text/css"], "/icon.svg": ["icon.svg", "image/svg+xml"],
+  // What lets a phone or computer install the page as an app: its name, colours and icons. Nothing else changes.
+  "/app.webmanifest": ["app.webmanifest", "application/manifest+json"], "/icon-192.png": ["icon-192.png", "image/png"], "/icon-512.png": ["icon-512.png", "image/png"], "/icon-180.png": ["icon-180.png", "image/png"] };
+const SAFE = { "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "Cross-Origin-Opener-Policy": "same-origin" };
 const money = (v, d) => { const n = Number(v || d); if (!Number.isFinite(n) || n < 0) throw new Error("A dollar setting isn't a number."); return n; };
 
 export function makeApp({ env = process.env, fetchImpl = fetch, clock = Date.now } = {}) {
@@ -28,7 +30,7 @@ export function makeApp({ env = process.env, fetchImpl = fetch, clock = Date.now
       const url = new URL(req.url, "http://x"), p = url.pathname, post = req.method === "POST";
       // With no password only this computer may look, under its own name: a web page elsewhere can't point its address here.
       if (!auth.on && !demo && !local(req)) return send(res, 403, { error: "Set TAB_PASSWORD to open this from anywhere but this computer." });
-      if (req.method === "GET" && FILES[p]) { const [f, type] = FILES[p]; return send(res, 200, fs.readFileSync(path.join(HERE, "public", f)), { "Content-Type": `${type}; charset=utf-8` }); }
+      if (req.method === "GET" && FILES[p]) { const [f, type] = FILES[p]; return send(res, 200, fs.readFileSync(path.join(HERE, "public", f)), { "Content-Type": type.startsWith("image/png") ? type : `${type}; charset=utf-8` }); }
       if (!p.startsWith("/api/")) return send(res, 404, { error: "Not found" });
 
       // Your own apps report here, with their own token. It can add to the tab and do nothing else.
